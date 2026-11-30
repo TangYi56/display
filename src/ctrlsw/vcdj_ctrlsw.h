@@ -2336,7 +2336,6 @@ int SemaphoreGetValue(PSemaphore s);
 #define sem_destroy(s) SemaphoreDestroy(s)
 #define sem_getvalue(s,v) ((*v) = SemaphoreGetValue(s))
 
-typedef void * DWL_OS_OBJECT_PTR;
 /*
 #define pthread_mutex_t Mutex */
 #define pthread_cond_t Event
@@ -2373,7 +2372,6 @@ typedef void * DWL_OS_OBJECT_PTR;
 # define _IOC_READ      2U
 #endif
 
-typedef int sig_atomic_t;
 //typedef int sigset_t;
 
 /*=========================================================*/
@@ -2432,7 +2430,6 @@ enum DWLClientType {
   DWL_CLIENT_TYPE_H264_DEC = 1 , /**< \brief H.264 client.*/
   DWL_CLIENT_TYPE_MPEG4_DEC = 2, /**< \brief MPEG-4 client.*/
   DWL_CLIENT_TYPE_JPEG_DEC = 3, /**< \brief JPEG client.*/
-  DWL_CLIENT_TYPE_PP = 4, /**< \brief (Reserved) PP client.*/
   DWL_CLIENT_TYPE_VC1_DEC = 5, /**< \brief VC1 client.*/
   DWL_CLIENT_TYPE_MPEG2_DEC = 6, /**< \brief MPEG-2 client.*/
   DWL_CLIENT_TYPE_VP6_DEC = 7, /**< \brief VP6 client.*/
@@ -2441,8 +2438,6 @@ enum DWLClientType {
   DWL_CLIENT_TYPE_VP8_DEC = 10, /**< \brief VP8 client.*/
   DWL_CLIENT_TYPE_VP9_DEC = 11, /**< \brief VP9 client.*/
   DWL_CLIENT_TYPE_HEVC_DEC =12, /**< \brief HEVC client.*/
-  DWL_CLIENT_TYPE_ST_PP = 14, /**< \brief Standalone PP client.*/
-  DWL_CLIENT_TYPE_H264_MAIN10 = 15, /**< \brief H.264 Main Profile 10 client.*/
   DWL_CLIENT_TYPE_AVS2_DEC = 16, /**< \brief AVS2 client.*/
   DWL_CLIENT_TYPE_AV1_DEC = 17, /**< \brief AV1 client.*/
   DWL_CLIENT_TYPE_VVC_DEC =18 , /**< \brief VVC client.*/
@@ -3274,20 +3269,6 @@ struct VvcPicTimingParameters {
 };
 
 /**
- * \brief structure to store User Data Registered SEI parameters
- * \ingroup hevc_group
- */
-struct VvcUserDataRegParameters {
-  u8 itu_t_t35_country_code[MAX_PAYLOAD_NUM];
-  u8 itu_t_t35_country_code_extension_byte[MAX_PAYLOAD_NUM];
-
-  /* PayloadByteInfo */
-  struct DecSEIBuffer payload_byte;
-  u32 payload_byte_length[MAX_PAYLOAD_NUM]; /**< \brief length of each SEI */
-  u32 userdatareg_counter; /**< \brief num of User data registered SEI message in one frame */
-};
-
-/**
  * \brief structure to store User Data UnRegistered SEI parameters
  * \ingroup hevc_group
  */
@@ -3433,19 +3414,6 @@ struct H264SEIParameters {
 };
 
 /**
- * OBU metadata types.
- * \ingroup common_group
- */
-typedef enum {
-  OBU_METADATA_TYPE_AOM_RESERVED_0 = 0,
-  OBU_METADATA_TYPE_HDR_CLL = 1,
-  OBU_METADATA_TYPE_HDR_MDCV = 2,
-  OBU_METADATA_TYPE_SCALABILITY = 3,
-  OBU_METADATA_TYPE_ITUT_T35 = 4,
-  OBU_METADATA_TYPE_TIMECODE = 5,
-} OBU_METADATA_TYPE;
-
-/**
  * it's METADATA status.
  * \ingroup common_group
  */
@@ -3549,8 +3517,6 @@ enum DecCodec {
   DEC_AVS3,
   /** \brief PNG decoder */
   DEC_PNG,
-  /** \brief Decoder that serves as a standalone post-processing core. */
-  DEC_PPDEC,
   /** \brief The maximum number of supported codec standards.*/
   DEC_FMT_MAX
 };
@@ -3678,19 +3644,6 @@ enum DecRet {
   /** \brief The video codec standard is not supported. */
   DEC_FORMAT_NOT_SUPPORTED = -1000 /**<\hideinitializer */
     /* TODO(vmr): Prune what is not needed from these. */
-};
-
-/** (For AVS and MPEG-2 only) Defines display aspect ratios (DARs).
- *  \ingroup common_group */
-enum DecDARFormat{
-  /** \brief DAR 1 : 1. */
-  DEC_1_1 = 0x01, /**<\hideinitializer */
-  /** \brief DAR 4 : 3. */
-  DEC_4_3 = 0x02, /**<\hideinitializer */
-  /** \brief DAR 16 : 9. */
-  DEC_16_9 = 0x03, /**<\hideinitializer */
-  /** \brief DAR 2.21 : 1 */
-  DEC_2_21_1 = 0x04 /**<\hideinitializer */
 };
 
 /** (For VP8 and MPEG-4 only) Defines input sequence formats.
@@ -3956,18 +3909,6 @@ struct DecTime {
   /** \brief (For MPEG-4 only) The VOP time increment resolution. */
   u32 time_res;
 };
-
-#pragma pack(push, 1)
-struct SEI_header {
-  /* TODO(JZQ) : need fix, it has to be a compact struct */
-  /** \brief The SEI type */
-  u8 type;
-  /** \brief The SEI data size */
-  u16 size;
-  /** \brief The SEI status */
-  u8 status;
-};
-#pragma pack()
 
 /** \brief Contains captured SEI stream data.
  *  \ingroup common_group */
@@ -4931,11 +4872,6 @@ struct DecOutput {
   struct DecPictures pic;
   /** \brief Film grain parameters from external file */
   struct PpFilmGrainParams *fg_params;
-};
-
-enum PfcTileMode{
-  TILED_16X16_COMP = 1,
-  TILED_32X8_COMP = 2
 };
 
 #define SW_UTIL_H_
@@ -6039,7 +5975,6 @@ enum FEATURE {
   VSI_LOW_LATENCY,
   VSI_VP9_HW_PROB,
   VSI_PARTIAL_DECODING,
-  VSI_ADDR64_SUPPORT,
 };
 #define LEGACY_CLEINT_TYPE(client_type) (client_type == DWL_CLIENT_TYPE_AVS_DEC)   || \
                                         (client_type == DWL_CLIENT_TYPE_JPEG_DEC)  || \

@@ -197,7 +197,9 @@ names a construct and the script finds it by name and brace structure, so regrou
 adding a source does not invalidate it. A rule that matches zero or more than one place is an
 error, and so is a deletion that would leave a live reference behind; a reference inside an
 `#if 0` block with no `#else` does not count. `vcdj_ctrlsw_gen.py --check` forwards to stage 2,
-because the files on disk carry the pruned result.
+because the files on disk carry the pruned result. `delete_type` removes a `struct` or an `enum`
+definition by tag or typedef name. For an enum it stops if the tag, the typedef name or any
+member is still used; for a struct it checks only the name the rule gives.
 
 ### Trying rules without a full run
 

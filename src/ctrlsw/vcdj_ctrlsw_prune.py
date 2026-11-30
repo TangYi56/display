@@ -241,33 +241,90 @@ def struct_tops(code, name):
     return tops
 
 
-def delete_type(rule, doc, which):
-    """Delete a `struct <name> { ... };` definition at file scope.
+def enum_tops(code, name):
+    """Lines that open the definition of enum `name`.
 
-    `name` may also name an anonymous `typedef struct { ... } <name>;`.
-    The body is found by brace matching, so nested structs and `#if 0` runs
-    inside it need no special handling. `guard`, when given, is the include
-    guard the generator left above the expanded header; only blank lines may
-    separate the two, otherwise the rule is out of date.
+    `name` is the enum tag or, failing that, the name of a
+    `typedef enum [TAG] { ... } <name>;`. Bodies written another way, such as
+    a one-line enum or a forward declaration, have no line here to open.
+    """
+    pat = re.compile(r'^(?:typedef\s+)?enum\s+%s\s*\{\s*$' % re.escape(name))
+    tops = [i for i, l in enumerate(code) if pat.match(l)]
+    if tops:
+        return tops
+    tpat = re.compile(r'^\}\s*%s\s*;\s*$' % re.escape(name))
+    for i in (i for i, l in enumerate(code) if tpat.match(l)):
+        depth = 0
+        for k in range(i, -1, -1):
+            depth += code[k].count('}') - code[k].count('{')
+            if depth == 0:
+                break
+        if depth == 0 and re.match(r'^typedef\s+enum(?:\s+\w+)?\s*\{\s*$', code[k]):
+            tops.append(k)
+    return tops
+
+
+def enum_names(code, lo, hi, which):
+    """Tag, typedef name and member names of the enum spanning `lo` to `hi`.
+
+    A line inside the body that is not one member raises: the reference check
+    that follows lists every name of the enum, so none may go unread.
+    """
+    m = re.match(r'^(?:typedef\s+)?enum(?:\s+(\w+))?\s*\{\s*$', code[lo])
+    t = re.match(r'^\}\s*(\w+)?\s*;\s*$', code[hi])
+    if not m or not t:
+        raise PruneError('%s: enum at line %d: the opening or closing line (%d) '
+                         'holds more than the brace' % (which, lo + 1, hi + 1))
+    names = [n for n in (m.group(1), t.group(1)) if n]
+    for i in range(lo + 1, hi):
+        s = code[i].strip()
+        if not s:
+            continue
+        m = re.fullmatch(r'(\w+)\s*(?:=[^,]*)?,?', s)
+        if not m:
+            raise PruneError('%s: enum at line %d: line %d is not one member: %s'
+                             % (which, lo + 1, i + 1, s))
+        names.append(m.group(1))
+    return names
+
+
+def delete_type(rule, doc, which):
+    """Delete a `struct` or `enum` definition at file scope.
+
+    `name` is the tag or, failing that, the typedef name of a
+    `typedef struct|enum [TAG] { ... } <name>;`. The body is found by brace
+    matching, so nested structs and `#if 0` runs inside it need no special
+    handling. An enum's tag, typedef name and members are recorded in `names`
+    for the reference check. `guard`, when given, is the include guard the
+    generator left above the expanded header; only blank lines may separate
+    the two, otherwise the rule is out of date.
     """
     name = rule['name']
     lines = doc['lines']
     code = code_lines(lines)
-    hits = struct_tops(code, name)
+    struct_hits = struct_tops(code, name)
+    hits = struct_hits + enum_tops(code, name)
+    if not hits:
+        seen = [i + 1 for i, l in enumerate(code)
+                if re.search(r'\b%s\b' % re.escape(name), l)]
+        if seen:
+            raise PruneError('%s: %s: named at lines %s, but no struct or enum '
+                             'definition this rule reads' % (which, name, seen[:5]))
     if len(hits) != 1:
-        raise PruneError('%s: struct %s: expected 1 definition, found %d at '
-                         'lines %s' % (which, name, len(hits),
-                                       [h + 1 for h in hits]))
+        raise PruneError('%s: %s: expected 1 definition, found %d at lines %s'
+                         % (which, name, len(hits), [h + 1 for h in hits]))
     lo = hits[0]
     hi = match_brace(code, lo)
+    if not struct_hits:
+        rule['names'] = enum_names(code, lo, hi, which)
     if rule.get('guard'):
         gpat = re.compile(r'^#\s*define\s+%s\b' % re.escape(rule['guard']))
         g = [i for i, l in enumerate(code[:lo]) if gpat.match(l)]
         if len(g) != 1:
-            raise PruneError('%s: struct %s: guard %s: expected 1 #define, '
+            raise PruneError('%s: %s: guard %s: expected 1 #define, '
                              'found %d' % (which, name, rule['guard'], len(g)))
         if any(l.strip() for l in lines[g[0] + 1:lo]):
-            raise PruneError('%s: struct %s: guard %s at line %d is not adjacent '
+            raise PruneError('%s: %s: guard %s at line %d is not adjacent '
                              'to the definition at line %d'
                              % (which, name, rule['guard'], g[0] + 1, lo + 1))
         lo = g[0]
@@ -888,15 +945,22 @@ def dead_regions(code):
 
 
 def check_no_code_references(rule, doc, which):
-    """The deleted name must not survive in live code; comments may mention it."""
+    """The deleted name must not survive in live code; comments may mention it.
+
+    `names` lists the tag, typedef name and members of a deleted enum; none of
+    them may survive either.
+    """
     name = rule['name']
-    pat = re.compile(r'\b%s\b' % re.escape(name))
+    names = [name] + list(rule.get('names') or [])
+    pat = re.compile(r'\b(?:%s)\b' % '|'.join(re.escape(n) for n in names))
     code = code_lines(doc['lines'])
     dead = dead_regions(code)
-    left = [i + 1 for i, l in enumerate(code) if i not in dead and pat.search(l)]
+    left = [(i + 1, m.group(0)) for i, l in enumerate(code) if i not in dead
+            for m in pat.finditer(l)]
     if left:
-        raise PruneError('%s: %s still referenced in live code at lines %s; the rule '
-                         'would leave a dangling use' % (which, name, left[:5]))
+        raise PruneError('%s: %s still referenced in live code at %s; the rule '
+                         'would leave a dangling use'
+                         % (which, name, ', '.join('line %d: %s' % x for x in left[:5])))
 
 
 INLINE_DEF = re.compile(r'^static\s+inline\b[\w \t\*]*?\b(\w+)\s*\(')
@@ -1348,8 +1412,8 @@ def apply_rules(h, c, rules):
             # The struct lives in one file and its users in both.
             for which, doc in docs.items():
                 check_no_member_references(rule, doc, which)
-        if action in ('delete_macro', 'delete_prototype'):
-            # A macro or a prototype in the header serves the .c too.
+        if action in ('delete_macro', 'delete_prototype', 'delete_type'):
+            # A macro, a prototype or an enum's members in the header serve the .c too.
             for which, doc in docs.items():
                 check_no_code_references(rule, doc, which)
         if action in NAMED:
