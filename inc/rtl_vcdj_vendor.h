@@ -54,10 +54,11 @@
 #endif
 
 /*
- * Vendor trace, OFF by default: without VCD_LOGMSG the five dec_log.h macros
- * below expand to fprintf(stderr, ...), which this target has no stderr for, so
- * they are redirected to the platform console sink vcdj_vendor_trace(). Define
- * VCDJ_ENABLE_VENDOR_TRACE for a diagnostic build.
+ * Vendor trace, OFF by default. Without VCD_LOGMSG, dec_log.h sends its error
+ * and warning macros to fprintf(stderr, ...), which this target has no stderr
+ * for. inc/rtl_vcdj_vendor_log.h owns all those macros and routes them to
+ * VCDJ_VENDOR_TRACE(); VCDJ_ENABLE_VENDOR_TRACE turns the output on and
+ * VCDJ_VENDOR_TRACE_LEVEL / _MASK filter it (see that header).
  */
 #ifdef __cplusplus
 extern "C" {
