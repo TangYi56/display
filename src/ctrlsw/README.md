@@ -201,6 +201,13 @@ because the files on disk carry the pruned result. `delete_type` removes a `stru
 definition by tag or typedef name. For an enum it stops if the tag, the typedef name or any
 member is still used; for a struct it checks only the name the rule gives.
 
+`delete_if_block` removes a whole `#if` / `#ifdef` / `#ifndef` block. `opening` matches the
+guard line, and the block is pinned by `followed_by` (its first code line) or `body_contains`
+(any line inside it), exactly one of the two; `count` says how many blocks they must pick out,
+1 by default. `unwrap_if_block` takes the same anchors and deletes only the first arm of a block
+that has exactly one `#else` and no `#elif`: the guard, that arm, `#else` and `#endif` go, and the
+body of the `#else` arm stays unchanged.
+
 ### Trying rules without a full run
 
 A full run takes minutes because it regenerates from the vendor files. While writing rules, apply

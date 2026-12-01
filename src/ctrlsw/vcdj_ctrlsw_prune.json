@@ -1962,7 +1962,7 @@
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*/\\*invalid check\\*/\\s*$", "followed_by": "CheckPpUnitConfig\\(dec_cont->cur_hw_feature", "why": "batch-5 I19: CheckPpUnitConfig call the vendor marked invalid; four live call sites elsewhere"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "followed_by": "switch \\(\\(addr_t\\) JPG_STR\\.p_curr_pos & \\(7\\)\\) \\{", "why": "batch-5 I25: per-byte switch that accumulated bit_pos_in_byte; the live code is one line of arithmetic with mask = 15"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "followed_by": "SwReadByteFn \\*DWLGetReadByteFunc\\(void\\)", "why": "batch-5 I31: DWLGetReadByteFunc has no caller and no declaration; SwGetReadByteFunc does the same job and stays"},
-    {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "followed_by": "\\(b1 << 24\\) \\| \\(b2 << 16\\)", "why": "batch-5 I33: PNG-side ASSERT macro block, duplicate of the global ASSERT in the header. Its own body is all #define, so followed_by anchors the PNG_U32 continuation line first_body_line reaches, not a line of the block"},
+    {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "body_contains": "^\\s*#\\s*define\\s+ASSERT\\(expr\\)\\s+assert\\(expr\\)\\s*$", "why": "batch-5 I33: PNG-side ASSERT macro block, duplicate of the global ASSERT in the header. body_contains anchors a line of the block itself; the old followed_by anchored the PNG_U32 continuation line 23 lines below it, two lines inside first_body_line's 25-line window"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "followed_by": "u32 PngDecodecHRM\\(PngDecContainer \\*dec_cont\\);", "why": "batch-5 I34: 11 PngDecode* prototypes that have no definition and no caller anywhere in the vendor tree"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*ifdef\\s+DBG_MP_PLANE\\s*$", "followed_by": "for \\(u32 j=0; j<DEC_MAX_PPU_COUNT; j\\+\\+\\) \\{", "why": "batch-5 J02a: multi-plane buffer dump in InputQueueGetBuffer; a printf-only switch, not wired to the trace sink"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+defined\\s*\\(\\s*DBG_MP_PLANE\\s*\\)\\s*$", "followed_by": "InputQueueReturnBuffer: 1\\) found id", "why": "batch-5 J02b: the first of the two #if defined(DBG_MP_PLANE) blocks, in InputQueueReturnBuffer"},
@@ -1980,6 +1980,10 @@
     {"action": "delete_comment", "files": ["vcdj_ctrlsw.h"], "match": "^/\\* macro for debug printing, used only when _DEBUG_PRINT is defined \\*/$", "why": "batch-5 J05: the comment above the _SW_DEBUG_PRINT block, which describes nothing else"},
     {"action": "delete_if_block", "files": ["vcdj_ctrlsw.h"], "opening": "^\\s*#\\s*ifdef\\s+_ERROR_PRINT\\s*$", "followed_by": "^struct DecHwFeatures \\{", "why": "batch-5 J06: ERROR_PRINT / ERROR_PRINT_WARN and their empty #else arms; the users are only inside the never-expanded CHECK_SYNTAX* / CHECK_ALLOCATION macro bodies"},
     {"action": "delete_comment", "files": ["vcdj_ctrlsw.h"], "match": "^/\\* macro for error printing, used only when _ERROR_PRINT is defined \\*/$", "why": "batch-5 J06: the comment above the _ERROR_PRINT block, which describes nothing else"},
+    {"action": "unwrap_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*if\\s+0\\s*$", "followed_by": "HWIF_PPX_OUT_Y_STRIDE, i, ppw\\);", "why": "batch-5b I12: the old HWIF_PPX_OUT_*_STRIDE writes of the ppw / ppw_c form; the live #else divides by stride_unit[] and writes HWIF_PPX_STRIDE_UNIT, and it stays unchanged"},
+    {"action": "unwrap_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*ifdef\\s+REG_ACCESS_OPT\\s*$", "followed_by": "^typedef struct \\{$", "also_delete": ["^\\s*//\\s*#\\s*define\\s+REG_ACCESS_OPT\\b"], "why": "batch-5b J33a: the 4-member HwRegDesc and the 4-argument G2REG of the never-defined REG_ACCESS_OPT; the #else arm stays. The commented-out #define above describes only this switch (plan 8.5)"},
+    {"action": "unwrap_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*ifdef\\s+REG_ACCESS_OPT\\s*$", "followed_by": "^static void GetDecRegNumbers\\(", "also_delete": ["^/\\* FIXME: When registers are really defined, restore two these two functions\\.\\*/$"], "why": "batch-5b J33b: GetDecRegNumbers and the cached FlushDecRegisters / RefreshDecRegisters of the dead arm, J10 TRACE_START_MARKER included; the #else arm stays (user decision). The FIXME introduces only this arm (plan 8.5)"},
+    {"action": "delete_if_block", "files": ["vcdj_ctrlsw.c"], "opening": "^\\s*#\\s*ifdef\\s+BUFFER_QUEUE_PRINT_STATUS\\s*$", "followed_by": "^\\s*printf\\(__FUNCTION__\\);$", "count": 36, "also_delete": ["^\\s*//\\s*#\\s*define\\s+BUFFER_QUEUE_PRINT_STATUS\\s*$"], "why": "batch-5b J01: all 36 printf-only blocks of the never-defined BUFFER_QUEUE_PRINT_STATUS, two of them inside the #if 0 InputQueueWaitPending body; the commented-out #define at the top goes too (plan 8.5)"},
     {
       "action": "delete_unused_inline",
       "keep": {"vcdj_ctrlsw.h": 4, "vcdj_ctrlsw.c": 0},
@@ -1992,7 +1996,7 @@
       "last": "HWIF_LAST_REG",
       "prefix": "HWIF_",
       "inactive": ["REG_ACCESS_OPT"],
-      "keep": {"members": 297, "aliases": 8},
+      "keep": {"members": 296, "aliases": 6},
       "why": "L: register fields no code names, mostly other codecs; keep this rule last, so it sees only the code the rules above left"
     }
   ]

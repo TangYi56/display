@@ -43,6 +43,8 @@ GUARD_OPEN = re.compile(r'\s*#\s*(?:if|ifdef|ifndef)\b')
 # The middle line of the banner vcdj_ctrlsw_gen.py puts above each source.
 SECTION_BANNER = re.compile(r'^ \* software/source/\S+$')
 GUARD_ANY = re.compile(r'\s*#\s*(if|ifdef|ifndef|endif)\b')
+# An `#else` / `#elif` arm; it opens no nesting level, so GUARD_ANY leaves it out.
+GUARD_ELSE = re.compile(r'\s*#\s*(else|elif)')
 
 # A license block is a comment of its own (nothing else on its first or last
 # line) that carries a copyright line. After the box drawing is stripped, the
@@ -867,18 +869,88 @@ def first_body_line(lines, lo):
 
 
 def delete_if_block(rule, doc, which):
-    """Delete a whole preprocessor block, located by structural anchors.
+    """Delete whole preprocessor blocks, located by structural anchors.
 
-    `opening` matches the `#if` / `#ifdef` / `#ifndef` line and `followed_by`
-    matches the block's first code line; together they must pick out exactly one
-    block, which keeps the rule stable as long as the code itself does not
-    change. The matching `#endif` is found by nesting, so the inside may hold
-    further conditionals. `also_delete` names further lines by regex, each of
-    which must hit exactly once -- used for prototypes left dangling.
+    `opening` matches the guard line, and `followed_by` the block's first code
+    line or `body_contains` any line inside it (give one of the two); they must
+    pick out exactly `count` blocks, 1 by default, and their `#endif` comes from
+    nesting. `also_delete` names further lines by regex, one hit each.
+    """
+    lines = doc['lines']
+    count = rule.get('count', 1)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise PruneError('%s: `count` must be a positive integer, not %r' % (which, count))
+    hits = if_block_hits(rule, doc, which, count)
+    spans = sorted((lo, if_block_span(lines, lo, which)[0]) for lo in hits)
+    for (_, prev_hi), (lo, _) in zip(spans, spans[1:]):
+        if lo <= prev_hi:
+            raise PruneError('%s: the blocks ending at line %d and starting at line '
+                             '%d overlap' % (which, prev_hi + 1, lo + 1))
+    for lo, hi in reversed(spans):
+        del lines[lo:hi + 1]
+        del doc['origin'][lo:hi + 1]
+    also_delete_lines(rule, doc, which)
+
+
+def unwrap_if_block(rule, doc, which):
+    """Delete the first arm of a block and keep its `#else` arm.
+
+    The block is located like `delete_if_block` and must hold exactly one
+    `#else` at its own depth, with no `#elif`. The guard, the first arm, the
+    `#else` and `#endif` lines go; the body of the `#else` arm stays byte for
+    byte, so this is for a dead first arm, not for folding a condition.
+    """
+    lines = doc['lines']
+    lo, = if_block_hits(rule, doc, which, 1)
+    hi, marks = if_block_span(lines, lo, which)
+    els = [i for i, kw in marks if kw == 'else']
+    if len(marks) != 1 or not els:
+        arms = ['#%s' % kw for _, kw in marks] or 'no arm'
+        raise PruneError('%s: block at line %d opens %s at its own depth, the rule '
+                         'needs one #else and no #elif' % (which, lo + 1, arms))
+    del lines[hi]
+    del doc['origin'][hi]
+    del lines[lo:els[0] + 1]
+    del doc['origin'][lo:els[0] + 1]
+    also_delete_lines(rule, doc, which)
+
+
+def if_block_span(lines, lo, which):
+    """(the matching `#endif`, the [(line, 'else' | 'elif')] of the same depth)."""
+    depth, marks = 0, []
+    for i in range(lo, len(lines)):
+        m = GUARD_ANY.match(lines[i])
+        if m:
+            if m.group(1) == 'endif':
+                depth -= 1
+                if depth == 0:
+                    return i, marks
+            else:
+                depth += 1
+            continue
+        if depth == 1:
+            m = GUARD_ELSE.match(lines[i])
+            if m:
+                marks.append((i, m.group(1)))
+    raise PruneError('%s: block opened at line %d has no matching #endif'
+                     % (which, lo + 1))
+
+
+def if_block_hits(rule, doc, which, count):
+    """Opening lines of the `count` blocks that the rule's anchors pick out.
+
+    The anchor is `followed_by`, matched against the block's first code line, or
+    `body_contains`, searched against every line between the opening and its
+    `#endif`; exactly one of the two must be given.
     """
     lines = doc['lines']
     open_pat = re.compile(rule['opening'])
-    body_pat = re.compile(rule['followed_by'])
+    given = [k for k in ('followed_by', 'body_contains') if k in rule]
+    if len(given) != 1:
+        raise PruneError('%s: the rule needs exactly one of `followed_by` and '
+                         '`body_contains`, not %s'
+                         % (which, ' and '.join(given) if given else 'neither'))
+    kind, pat = given[0], re.compile(rule[given[0]])
     hits = []
     for i, l in enumerate(lines):
         if not open_pat.search(l):
@@ -886,30 +958,24 @@ def delete_if_block(rule, doc, which):
         if not GUARD_OPEN.match(l):
             raise PruneError('%s: line %d matches `opening` but is not a '
                              'preprocessor conditional' % (which, i + 1))
-        b = first_body_line(lines, i)
-        if b is not None and body_pat.search(lines[b]):
-            hits.append(i)
-    if len(hits) != 1:
-        raise PruneError('%s: (%r, %r) matches %d blocks, the rule needs exactly '
-                         'one%s' % (which, rule['opening'], rule['followed_by'],
-                                    len(hits),
-                                    ' at lines %s' % [h + 1 for h in hits] if hits else ''))
-    lo, depth = hits[0], 0
-    for i in range(lo, len(lines)):
-        m = GUARD_ANY.match(lines[i])
-        if not m:
-            continue
-        if m.group(1) == 'endif':
-            depth -= 1
-            if depth == 0:
-                del lines[lo:i + 1]
-                del doc['origin'][lo:i + 1]
-                break
+        if kind == 'followed_by':
+            b = first_body_line(lines, i)
+            hit = b is not None and pat.search(lines[b])
         else:
-            depth += 1
-    else:
-        raise PruneError('%s: block opened at line %d has no matching #endif'
-                         % (which, lo + 1))
+            hi, _ = if_block_span(lines, i, which)
+            hit = any(pat.search(lines[k]) for k in range(i + 1, hi))
+        if hit:
+            hits.append(i)
+    if len(hits) != count:
+        where = ' at lines %s' % [h + 1 for h in hits] if hits else ''
+        raise PruneError('%s: (%r, %r) matches %d blocks, the rule needs exactly '
+                         '%d%s' % (which, rule['opening'], rule[kind], len(hits),
+                                   count, where))
+    return hits
+
+
+def also_delete_lines(rule, doc, which):
+    """Delete the one line each `also_delete` regex matches."""
     for anchor in rule.get('also_delete', []):
         a = re.compile(anchor)
         found = [i for i, l in enumerate(doc['lines']) if a.search(l)]
@@ -1371,6 +1437,7 @@ ACTIONS = {
     'delete_prototype': (delete_prototype, None),
     'delete_region': (delete_region, None),
     'delete_if_block': (delete_if_block, None),
+    'unwrap_if_block': (unwrap_if_block, None),
     'delete_block': (delete_block, None),
     'fold_false_if': (fold_false_if, None),
     'fold_true_if': (fold_true_if, None),

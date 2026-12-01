@@ -270,7 +270,6 @@ enum HwIfName { //cppcheck-suppress syntaxError
   HWIF_PP_RGB_RANGE_MAX_U,
   HWIF_PP_RGB_RANGE_MIN_U,
   HWIF_COLOR_CONVERSION_TYPE_U,
-  HWIF_PPX_OUT_SWAP_U,
   HWIF_PPX_SHAPER_DIS_U,
   HWIF_PPX_COMP_E_U,
   HWIF_PPX_OUT_FORMAT_U,
@@ -444,31 +443,11 @@ enum HwIfName { //cppcheck-suppress syntaxError
   HWIF_PNG_PALETTE_BUF_LSB = HWIF_DIR_MV_BASE_LSB,
   HWIF_PNG_PALETTE_BUF_MSB = HWIF_DIR_MV_BASE_MSB,
 
-  /* PP */
-  /* Make sure to update HWIF_PPX_END to the last register of PP unit when there
-     is any updating to PP unit register definition. */
-  HWIF_PPX_START = HWIF_PPX_OUT_SWAP_U,
-  HWIF_PPX_END = HWIF_PPX_HIST_GLOBAL_LUMA_SUM_U,
-
   /* stream length info for ddr_low_latency model */
   HWIF_LG_STREAM_STATUS_BASE_LSB = HWIF_STREAM_STATUS_BASE_LSB,
   HWIF_LG_STREAM_STATUS_BASE_MSB = HWIF_STREAM_STATUS_BASE_MSB
 };
 
-// #define REG_ACCESS_OPT //currently, not need such flow, not much gain
-#ifdef REG_ACCESS_OPT
-/* { SWREG, BITS, POSITION, WRITABLE } */
-typedef struct {
-  u16 reg_id;
-  u8  bits;   //bit_num
-  u8  posi;   //bit offset in swreg
-
-  u8  rw;     //0: read only; 1: read + write
-} HwRegDesc;
-
-#define G2REG(reg_id, bits, posi, rw) {reg_id, bits, posi, rw}
-
-#else
 
 typedef struct {
   u16 reg_id;
@@ -478,7 +457,6 @@ typedef struct {
 
 #define G2REG(reg_id, bits, posi, rw) {reg_id, bits, posi}
 
-#endif
 
 extern const HwRegDesc hw_dec_reg_spec[HWIF_LAST_REG + 1];
 
@@ -1789,7 +1767,6 @@ void FifoClearAbort(FifoInst inst) {
  *============================================================================*/
 #include <string.h>
 
-//#define BUFFER_QUEUE_PRINT_STATUS
 
 static void DecreaseInputQueueCntById(InputQueue queue, u32 id);
 static void IncreaseInputQueueCntById(InputQueue queue, u32 id);
@@ -1812,11 +1789,6 @@ struct IQueue {
 };
 
 InputQueue InputQueueInit(i32 n_buffers) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("(n_buffers=%i)", n_buffers);
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(n_buffers >= 0);
   struct IQueue* q = (struct IQueue*)DWLcalloc(1, sizeof(struct IQueue));
   if (q == NULL) {
@@ -1865,11 +1837,6 @@ void IncreaseInputQueueCnt(InputQueue queue, struct DWLLinearMem *addr) {
 }
 
 void InputQueueReset(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
   if (!q) return;
@@ -1901,11 +1868,6 @@ void InputQueueReset(InputQueue queue) {
 }
 
 void InputQueueRelease(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 #ifdef EXT_BUF_SAFE_RELEASE
@@ -1926,11 +1888,6 @@ void InputQueueRelease(InputQueue queue) {
 }
 
 static void IncreaseInputQueueCntById(InputQueue queue, u32 id) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
@@ -1940,18 +1897,9 @@ static void IncreaseInputQueueCntById(InputQueue queue, u32 id) {
   pthread_mutex_lock(&q->cnt_release_mutex);
   q->ref_cnt[id]++;
   pthread_mutex_unlock(&q->cnt_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 struct DWLLinearMem *InputQueueGetBuffer(InputQueue queue, u32 *wait) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   struct DWLLinearMem *buffer;
   i32 i;
   struct IQueue* q = (struct IQueue*)queue;
@@ -2000,37 +1948,19 @@ struct DWLLinearMem *InputQueueGetBuffer(InputQueue queue, u32 *wait) {
   IncreaseInputQueueCntById(queue, i);
   *wait = i;
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("# %i\n", i);
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   return buffer;
 }
 
 void InputQueueSetPPOutCtrl(InputQueue queue, const struct DWLLinearMem *buffer, u32 pp_out_ctrl) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
   u32 index = InputQueueFindBufferId(queue, (struct DWLLinearMem *)buffer);
 
   if (index < q->n_buffers)
     q->pp_out_ctrl[index] = pp_out_ctrl;
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 u32 InputQueueGetPPOutCtrl(InputQueue queue, const struct DWLLinearMem *buffer) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
   u32 index = InputQueueFindBufferId(queue, (struct DWLLinearMem *)buffer);
@@ -2038,38 +1968,20 @@ u32 InputQueueGetPPOutCtrl(InputQueue queue, const struct DWLLinearMem *buffer) 
   if (index >= q->n_buffers)
     return 0;
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   return q->pp_out_ctrl[index];
 }
 
 u32 InputQueueAddBuffer(InputQueue queue, struct DWLLinearMem *buffer) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
   u32 index = InputQueueUpdateBuffer(queue, buffer, q->n_buffers);
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 
   return index;
 }
 
 u32 InputQueueUpdateBuffer(InputQueue queue, struct DWLLinearMem *buffer, u32 index) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
@@ -2089,20 +2001,11 @@ u32 InputQueueUpdateBuffer(InputQueue queue, struct DWLLinearMem *buffer, u32 in
 
   pthread_mutex_unlock(&q->cs);
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 
   return index;
 }
 
 u32 InputQueueFindBufferId(InputQueue queue, struct DWLLinearMem *addr) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
@@ -2113,29 +2016,15 @@ u32 InputQueueFindBufferId(InputQueue queue, struct DWLLinearMem *addr) {
 
 #if 0
 void InputQueueWaitPending(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
   while (FifoCount(q->fifo_in) != (u32)q->n_buffers) sched_yield();
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 #endif
 
 static void DecreaseInputQueueCntById(InputQueue queue, u32 id) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
 
@@ -2152,20 +2041,11 @@ static void DecreaseInputQueueCntById(InputQueue queue, u32 id) {
     pthread_cond_signal(&q->cnt_release_cv);
   }
   pthread_mutex_unlock(&q->cnt_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 /* return the index of old buffer or replace old with new */
 u32 InputQueueReturnBuffer(InputQueue queue, struct DWLLinearMem *returned_buffer,
                            u32 ext_flag, u32 pp_index) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   u32 i = pp_index;
   struct IQueue* q = (struct IQueue*)queue;
 
@@ -2192,20 +2072,11 @@ u32 InputQueueReturnBuffer(InputQueue queue, struct DWLLinearMem *returned_buffe
   pthread_mutex_unlock(&q->cnt_release_mutex);
   DecreaseInputQueueCntById(queue, i);
 
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 
   return i;
 }
 
 void InputQueueSetAbort(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   struct IQueue* q = (struct IQueue*)queue;
   if (!q) return;
 
@@ -2213,36 +2084,18 @@ void InputQueueSetAbort(InputQueue queue) {
   q->abort = 1;
   pthread_cond_signal(&q->buf_release_cv);
   pthread_mutex_unlock(&q->buf_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 void InputQueueClearAbort(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   struct IQueue* q = (struct IQueue*)queue;
   if (!q) return;
 
   pthread_mutex_lock(&q->buf_release_mutex);
   q->abort = 0;
   pthread_mutex_unlock(&q->buf_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 void InputQueueReturnAllBuffer(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   struct IQueue* q = (struct IQueue*)queue;
   i32 i;
@@ -2260,18 +2113,9 @@ void InputQueueReturnAllBuffer(InputQueue queue) {
     pthread_cond_signal(&q->buf_release_cv);
     pthread_mutex_unlock(&q->buf_release_mutex);
   }
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 u32 InputQueueWaitNotUsed(InputQueue queue) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   i32 i;
   struct IQueue* q = (struct IQueue*)queue;
@@ -2288,19 +2132,10 @@ u32 InputQueueWaitNotUsed(InputQueue queue) {
 #endif
     pthread_mutex_unlock(&q->buf_release_mutex);
   }
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif
   return 0;
 }
 
 void InputQueueWaitBufNotUsed(InputQueue queue, struct DWLLinearMem *addr) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   i32 i;
 
@@ -2314,18 +2149,9 @@ void InputQueueWaitBufNotUsed(InputQueue queue, struct DWLLinearMem *addr) {
   while (q->buffer_used[i] && !q->abort)
     pthread_cond_wait(&q->buf_release_cv, &q->buf_release_mutex);
   pthread_mutex_unlock(&q->buf_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 void InputQueueSetBufAsUsed(InputQueue queue, struct DWLLinearMem *buffer, u32 pp_index) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   i32 i = pp_index;
   struct IQueue* q = (struct IQueue*)queue;
@@ -2338,18 +2164,9 @@ void InputQueueSetBufAsUsed(InputQueue queue, struct DWLLinearMem *buffer, u32 p
   pthread_mutex_lock(&q->buf_release_mutex);
   q->buffer_used[i] = 1;
   pthread_mutex_unlock(&q->buf_release_mutex);
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
 }
 
 i32 InputQueueCheckBufUsed(InputQueue queue, struct DWLLinearMem *addr, u32 used_by_app, u32 pp_index) {
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("()");
-  printf("\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   ASSERT(queue);
   i32 i = pp_index;
   struct IQueue* q = (struct IQueue*)queue;
@@ -2374,10 +2191,6 @@ i32 InputQueueCheckBufUsed(InputQueue queue, struct DWLLinearMem *addr, u32 used
     }
     pthread_mutex_unlock(&q->buf_release_mutex);
   }
-#ifdef BUFFER_QUEUE_PRINT_STATUS
-  printf(__FUNCTION__);
-  printf("#\n");
-#endif /* BUFFER_QUEUE_PRINT_STATUS */
   return ret;
 }
 
@@ -5229,14 +5042,9 @@ void PPSetOneChannelRegs(u32 *pp_regs, const struct PpParams *pp_args, u32 chann
     }
   }
 
-#if 0
-  SetPpuRegister(pp_regs, HWIF_PPX_OUT_Y_STRIDE, i, ppw);
-  SetPpuRegister(pp_regs, HWIF_PPX_OUT_C_STRIDE, i, ppw_c);
-#else
   SetPpuRegister(pp_regs, HWIF_PPX_OUT_Y_STRIDE, i, ppw / stride_unit[ppu_cfg->unit]);
   SetPpuRegister(pp_regs, HWIF_PPX_OUT_C_STRIDE, i, ppw_c / stride_unit[ppu_cfg->unit]);
   SetPpuRegister(pp_regs, HWIF_PPX_STRIDE_UNIT, i, ppu_cfg->unit);
-#endif
 
   addr_t addr_plane_lu_r, addr_plane_ch_g, addr_plane_b;
   u32 valid_2nd_addr = 0;
@@ -6330,7 +6138,6 @@ const HwRegDesc hw_dec_reg_spec[HWIF_LAST_REG + 1] = {
 /* HWIF_PP_RGB_RANGE_MAX_U                                              */ G2REG(/*swreg*/371, 12, 18,  1),
 /* HWIF_PP_RGB_RANGE_MIN_U                                              */ G2REG(/*swreg*/371,  9,  0,  1),
 /* HWIF_COLOR_CONVERSION_TYPE_U                                         */ G2REG(/*swreg*/373,  2, 16,  1),
-/* HWIF_PPX_OUT_SWAP_U                                                  */ G2REG(/*swreg*/384,  4, 28,  1),
 /* HWIF_PPX_SHAPER_DIS_U                                                */ G2REG(/*swreg*/384,  1, 27,  1),
 /* HWIF_PPX_COMP_E_U                                                    */ G2REG(/*swreg*/384,  1, 26,  1),
 /* HWIF_PPX_OUT_FORMAT_U                                                */ G2REG(/*swreg*/384,  5, 18,  1),
@@ -6569,91 +6376,7 @@ u32 GetPpuRegister(const u32 *pp_reg_base, u32 id, int ppu_index) {
   return (tmp);
 }
 
-/* FIXME: When registers are really defined, restore two these two functions.*/
 
-#ifdef REG_ACCESS_OPT
-static void GetDecRegNumbers(u32* reg_count, u32* reg_offsets,
-                             u32 writable_only, u32 ppu_count) {
-  u32 found;
-  u32 buff[MAX_REG_COUNT] = {0};
-  u32 *p = buff;
-  const HwRegDesc *desc;
-
-  /* For all registers, put swreg0 into count, so that the search for swreg0 can
-     be optimized, since swreg0 is always read only. */
-  if (!writable_only) {
-    *p++ = 0;
-  }
-
-  /* Loop through registers (as defined in enum HwIfName enumeration). */
-  for (u32 reg = 0; reg != HWIF_LAST_REG; reg++) {
-    desc = &hw_dec_reg_spec[reg];
-    if (!writable_only || desc->rw == 1) {
-      if (desc->reg_id == 0) continue;
-      /* Loop may write single reg multiple time, even if we do this simple
-       * check for the same reg multiple times in a row. */
-      found = 0;
-      /* If there is a reg defined multiple times, reverse search will find it
-         more quickly. */
-      for (i32 i = reg - 1; i >= 0; i--) {
-        if (desc->reg_id == hw_dec_reg_spec[i].reg_id) {
-          found = 1; break;
-        }
-      }
-      if (found) continue;
-      *p++ = desc->reg_id;
-    }
-  }
-  /* registers for extra pp units */
-  for (u32 ppu = 1; ppu < ppu_count; ppu++) {
-    for (u32 reg = HWIF_PPX_START; reg <= HWIF_PPX_END; reg++) {
-      desc = &hw_dec_reg_spec[reg];
-      if (!writable_only || desc->rw == 1) {
-        if (desc->reg_id == 0) continue;
-        /* Loop may write single reg multiple time, even if we do this simple
-         * check for the same reg multiple times in a row. */
-        found = 0;
-        /* If there is a reg defined multiple times, reverse search will find it
-           more quickly. */
-        for (i32 i = reg - 1; i >= 0; i--) {
-          if (desc->reg_id == hw_dec_reg_spec[i].reg_id) {
-            found = 1; break;
-          }
-        }
-        if (found) continue;
-        *p++ = desc->reg_id + ppu * PPU_REG_RANGE;
-      }
-    }
-  }
-  *reg_count = p - buff;
-  DWLmemcpy(reg_offsets, buff, *reg_count * sizeof(u32));
-}
-
-void FlushDecRegisters(const void* dwl, i32 core_id, u32* regs, u32 ppu_count) {
-  static u32 reg_count = MAX_REG_COUNT + 1;
-  static u32 reg_offsets[MAX_REG_COUNT] = {0};
-
-#ifdef TRACE_START_MARKER
-  /* write ID register to trigger logic analyzer */
-  DWLWriteReg(dwl, dec_cont->core_id, 0x00, ~0);
-#endif
-
-  if (reg_count == MAX_REG_COUNT + 1)
-    GetDecRegNumbers(&reg_count, reg_offsets, /* Writable regs only */1, ppu_count);
-  for (u32 i = 0; i < reg_count; i++)
-    DWLWriteReg(dwl, core_id, reg_offsets[i] * 4, regs[reg_offsets[i]]);
-}
-
-void RefreshDecRegisters(const void* dwl, i32 core_id, u32* regs, u32 ppu_count) {
-  static u32 reg_count = MAX_REG_COUNT + 1;
-  static u32 reg_offsets[MAX_REG_COUNT] = {0};
-
-  if (reg_count == MAX_REG_COUNT + 1)
-    GetDecRegNumbers(&reg_count, reg_offsets, /* All regs */0, ppu_count);
-  for (u32 i = 0; i < reg_count; i++)
-    regs[reg_offsets[i]] = DWLReadReg(dwl, core_id, reg_offsets[i] * 4);
-}
-#else
 void FlushDecRegisters(const void* dwl, i32 core_id, u32* regs, u32 max_regs) {
   for (u32 i = 0; i <= max_regs; i++)
     DWLWriteReg(dwl, core_id, i * 4, regs[i]);
@@ -6663,7 +6386,6 @@ void RefreshDecRegisters(const void* dwl, i32 core_id, u32* regs, u32 max_regs) 
   for (u32 i = 0; i <= max_regs; i++)
     regs[i] = DWLReadReg(dwl, core_id, i * 4);
 }
-#endif
 
 /*============================================================================*
  * software/source/common/sw_buf_protect.c
