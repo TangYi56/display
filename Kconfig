@@ -5,6 +5,66 @@
 #
 menu "Realtek Display Driver"
 
+orsource "device/output/display/registry/Kconfig.panels"
+orsource "device/legacy/Kconfig"
+
+config REALTEK_DISPLAY_USE_PANEL_MANIFEST
+    bool "Use shared LCDC SDI/RGB panel manifest"
+    depends on REALTEK_DISPLAY_LCDC_SHARED
+    default n
+    help
+        Build the shared LCDC SDI controller, RGB controller and the panel data
+        selected through registry/panels.json. The application selects a
+        panel by calling rtk_sdi_new_panel_*() or rtk_rgb_new_panel_*()
+        instead of setting a per-panel Kconfig symbol. The Zephyr display
+        wrapper does not auto-initialize in this mode; the application owns
+        init.
+
+config REALTEK_LCD_MAX_WIDTH
+    int "Maximum width for HoneyGUI LCD section buffers"
+    range 16 4096
+    default 480
+    depends on REALTEK_DISPLAY_USE_PANEL_MANIFEST
+    help
+        Static section buffers are sized for this width.  The runtime panel
+        width may be smaller; init checks that it does not exceed this value.
+
+config REALTEK_LCD_SECTION_HEIGHT
+    int "HoneyGUI LCD section height in lines"
+    range 1 100
+    default 20
+    depends on REALTEK_DISPLAY_USE_PANEL_MANIFEST
+
+config REALTEK_LCD_MAX_BYTES_PER_PIXEL
+    int "Maximum bytes per pixel for HoneyGUI section buffers"
+    range 2 4
+    default 2
+    depends on REALTEK_DISPLAY_USE_PANEL_MANIFEST
+    help
+        2 = RGB565, 3 = RGB888, 4 = ARGB8888.  Keep 2 for RGB565 panels to
+        conserve DSP RAM; raise it before using a 24/32-bit panel.
+
+config REALTEK_LCD_FULL_FB_SIZE
+    int "Reserved full framebuffer size in bytes"
+    range 131072 33554432
+    default 4194304
+    depends on REALTEK_DISPLAY_USE_PANEL_MANIFEST
+    help
+        gui_port_dc.c keeps two full framebuffers in PSRAM (front/back).
+        Size must cover 2 x width x height x bytes_per_pixel.  The buffer is
+        taken from SPIC1_MEM_BASE; adjust the board memory map if this region
+        is already used.
+
+config REALTEK_LCD_DC_DOUBLE
+    bool "Use HoneyGUI DC_DOUBLE full-frame double buffering"
+    depends on REALTEK_DISPLAY_USE_PANEL_MANIFEST
+    default n
+    help
+        Hand two PSRAM full framebuffers to HoneyGUI as disp_buf_1/2 and let
+        HoneyGUI select the front/back buffer.  The port only prepares and
+        commits dc.frame_buf; the section buffer and section GDMA path are not
+        used.
+
 config REALTEK_DISPLAY
     bool "Enable Realtek Display Driver"
     default n
@@ -51,77 +111,11 @@ config REALTEK_DISPLAY_ENABLE_JPU
     depends on REALTEK_DISPLAY
     default n
 
-config REALTEK_LCD_SH8601Z_410_502_QSPI
-	bool "Enable Realtek LCD Device Driver 410 502"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_AUTO_360_360_QSPI
-	bool "Enable Realtek auto 360x360 QSPI LCD driver"
-	default n
-	help
-		Enable the Realtek auto 360x360 QSPI LCD driver.
-
-config REALTEK_LCD_ST77916_360_360_QSPI
-	bool "Enable Realtek LCD Device Driver 360 360"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_JD9855_360_360_QSPI
-	bool "Enable Realtek LCD Device Driver JD9855 360 360"
-	default n
-	help
-		This config for realtek display lcd device driver JD9855
-
-config REALTEK_LCD_ICNA3310_466_466_QSPI
-	bool "Enable Realtek LCD Device Driver 466 466"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_SH8601Z_454454_QSPI
-	bool "Enable Realtek LCD Device Driver 454 454"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_SH8601Z_466_466_QSPI
-	bool "Enable Realtek LCD Device Driver 466 466"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_ST7801N_466_466_QSPI
-	bool "Enable Realtek LCD Device Driver 466 466"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_ST7801N_390_450_QSPI
-	bool "Enable Realtek LCD Device Driver ST7801N 390 450"
-	default n
-	help
-		This config for realtek display lcd device driver ST7801N
-
 config REALTEK_LCD_ST7265_800_480_RGB
 	bool "Enable Realtek LCD Device Driver ST7265 800 480"
 	default n
 	help
 		This config for realtek display lcd device driver ST7265
-
-config REALTEK_LCD_EK9716_800_480_RGB
-	bool "Enable Realtek LCD Device Driver EK9716 800 480"
-	default n
-	help
-		This config for realtek display lcd device driver EK9716
-
-config REALTEK_LCD_JD9165BA_1024_600_RGB
-	bool "Enable Realtek LCD Device Driver JD9165BA 1024 600 RGB"
-	default n
-	help
-		This config for realtek display lcd device driver JD9165BA
 
 config REALTEK_LCD_ST77916_360_360_8080
 	bool "Enable Realtek LCD Device Driver 360 360"
@@ -131,18 +125,6 @@ config REALTEK_LCD_ST77916_360_360_8080
 
 config REALTEK_LCD_ST7789_170_320_SPI
 	bool "Enable Realtek LCD Device Driver 170 320"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_C05300_390_450_QSPI
-	bool "Enable Realtek LCD Device Driver C05300 390 450"
-	default n
-	help
-		This config for realtek display lcd device driver
-
-config REALTEK_LCD_NV3041A_480_272_QSPI
-	bool "Enable Realtek LCD Device Driver NV3041A 480 272"
 	default n
 	help
 		This config for realtek display lcd device driver
@@ -158,99 +140,5 @@ config REALTEK_ST7701S_480_480_RGB
 	default n
 	help
 		This config for realtek display lcd device driver
-
-config REALTEK_TOUCH_CHSC6417
-	bool "Enable Realtek Touch Device CHSC6417"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CHSC6413
-	bool "Enable Realtek Touch Device CHSC6413"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CHSC6417_ZEPHYR
-	bool "Enable Realtek Touch Device CHSC6417 with Zephyr code style"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CHSC6413_ZEPHYR
-	bool "Enable Realtek Touch Device CHSC6413 with Zephyr code style"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_GT911
-	bool "Enable Realtek Touch Device GT911"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CST816D
-	bool "Enable Realtek Touch Device CST816D"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CST820
-	bool "Enable Realtek Touch Device CST820"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CST816D_ZEPHYR
-	bool "Enable Realtek Touch Device CST816D with Zephyr code style"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_TOUCH_CST820_ZEPHYR
-	bool "Enable Realtek Touch Device CST820 with Zephyr code style"
-	default n
-	help
-		This config for realtek touch device driver
-
-config REALTEK_KEY_BUTTON
-	bool "Enable Realtek Key/Button Device"
-	default n
-	help
-		This config for realtek Key/Button device driver
-
-config REALTEK_KEY_BUTTON_8773G
-	bool "Enable Realtek Key/Button Device (RTL8773G)"
-	select REALTEK_KEY_BUTTON
-	default n
-	help
-		This config for realtek Key/Button device driver
-
-config REALTEK_KEY_BUTTON_8773G_ZEPHYR
-	bool "Enable Realtek Key/Button Device (RTL8773G, Zephyr code style)"
-	select REALTEK_KEY_BUTTON
-	select GPIO
-	select GPIO_ENABLE_DISABLE_INTERRUPT
-	default n
-	help
-		This config for realtek Key/Button device driver.
-		The Zephyr-style driver uses gpio_pin_interrupt_configure_dt() with
-		GPIO_INT_MODE_ENABLE_ONLY/DISABLE_ONLY which require
-		CONFIG_GPIO_ENABLE_DISABLE_INTERRUPT (whose own dependency on
-		CONFIG_GPIO must also be satisfied).
-
-config REALTEK_KEY_BUTTON_8773E
-	bool "Enable Realtek Key/Button Device (RTL8773E)"
-	select REALTEK_KEY_BUTTON
-	default n
-	help
-		This config for realtek Key/Button device driver
-
-config REALTEK_KEY_BUTTON_8772F
-	bool "Enable Realtek Key/Button Device (RTL8772F)"
-	select REALTEK_KEY_BUTTON
-	default n
-	help
-		This config for realtek Key/Button device driver
 
 endmenu
