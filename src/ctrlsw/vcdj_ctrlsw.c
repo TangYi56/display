@@ -1996,16 +1996,6 @@ struct DWLLinearMem *InputQueueGetBuffer(InputQueue queue, u32 *wait) {
   if (q->abort) return NULL;
   pthread_mutex_lock(&q->cs);
   buffer = (void *)&q->buffers[i].dec_buffer[0][0];
-#ifdef DBG_MP_PLANE
-    for (u32 j=0; j<DEC_MAX_PPU_COUNT; j++) {
-      for (u32 k=0; k<MAX_OUTPUT_PLANE; k++) {
-        if (DWL_DEVMEM_VAILD(q->buffers[i].dec_buffer[j][k])) {
-          APITRACEERR("InputQueueGetBuffer: q->buffers[%d].dec_buffer[%d][%d] %p\n",
-                       i, j, k, (void*)q->buffers[i].dec_buffer[j][k].bus_address);
-        }
-      }
-    }
-#endif
   pthread_mutex_unlock(&q->cs);
   IncreaseInputQueueCntById(queue, i);
   *wait = i;
@@ -2179,9 +2169,6 @@ u32 InputQueueReturnBuffer(InputQueue queue, struct DWLLinearMem *returned_buffe
   u32 i = pp_index;
   struct IQueue* q = (struct IQueue*)queue;
 
-#if defined(DBG_MP_PLANE)
-  APITRACEERR("InputQueueReturnBuffer: 1) found id=%d, q->n_buffers %d ext_flag %d\n", i, q->n_buffers, ext_flag);
-#endif
 
   if (i >= q->n_buffers || i != pp_index) {
     ASSERT(0);
@@ -2190,29 +2177,6 @@ u32 InputQueueReturnBuffer(InputQueue queue, struct DWLLinearMem *returned_buffe
     return q->n_buffers;
   }
 
-#if defined(DBG_MP_PLANE)
-  u32 a, j, k;
-  const struct DWLDecBuffers *temp_buffer = (const struct DWLDecBuffers *)returned_buffer;
-  for (a = 0; a < q->n_buffers; a++) {
-    for (j = 0; j < DEC_MAX_PPU_COUNT; j++) {
-      for (k = 0; k < MAX_OUTPUT_PLANE; k++) {
-        if (DWL_DEVMEM_VAILD(q->buffers[a].dec_buffer[j][k])) {
-          if (a == i) {
-            APITRACEERR("\t q->buffers[%d].dec_buffer[%d][%d] %p(vir=%p) with q->buffer_used[%d] %d, replaced with returned_buffer[%d][%d] %p\n", a, j, k,
-                      (void *)q->buffers[a].dec_buffer[j][k].bus_address, (void *)q->buffers[a].dec_buffer[j][k].virtual_address, a, q->buffer_used[a],
-                      j, k, (void*)temp_buffer->dec_buffer[j][k].bus_address);
-          }
-#if 0
-          else {
-            APITRACEERR("\t q->buffers[%d].dec_buffer[%d][%d] %p(vir=%p) with q->buffer_used[%d] %d\n", a, j, k,
-                      (void *)q->buffers[a].dec_buffer[j][k].bus_address, (void *)q->buffers[a].dec_buffer[j][k].virtual_address, a, q->buffer_used[a]);
-          }
-#endif
-        }
-      }
-    }
-  }
-#endif
 
   pthread_mutex_lock(&q->cs);
   SwReplacePpOutBuf(ext_flag, (struct DWLDecBuffers *)returned_buffer, &q->buffers[i]);
@@ -2343,9 +2307,6 @@ void InputQueueWaitBufNotUsed(InputQueue queue, struct DWLLinearMem *addr) {
   struct IQueue* q = (struct IQueue*)queue;
 
   i = InputQueueFindBufferId(queue, addr);
-  #ifdef DBG_MP_PLANE
-  APITRACEERR("InputQueueWaitBufNotUsed: found id=%d\n", i);
-  #endif
   if (i >= q->n_buffers) {
     return;
   }
@@ -2370,21 +2331,6 @@ void InputQueueSetBufAsUsed(InputQueue queue, struct DWLLinearMem *buffer, u32 p
   struct IQueue* q = (struct IQueue*)queue;
 #ifdef DEC_SAFE_OUTPUT_CHECK
   i = InputQueueFindBufferId(queue, buffer);
-#endif
-#ifdef DBG_MP_PLANE
-  u32 a, j, k;
-  for (a = 0; a < q->n_buffers; a++) {
-    for (j = 0; j < DEC_MAX_PPU_COUNT; j++) {
-      for (k = 0; k < MAX_OUTPUT_PLANE; k++) {
-        if (DWL_DEVMEM_VAILD(q->buffers[a].dec_buffer[j][k])) {
-          if (a == i) {
-            APITRACEERR("InputQueueSetBufAsUsed: q->buffers[%d].dec_buffer[%d][%d] %p\n",
-                         i, j, k, (void*)q->buffers[i].dec_buffer[j][k].bus_address);
-          }
-        }
-      }
-    }
-  }
 #endif
   if (i >= q->n_buffers)
     return;
@@ -2428,15 +2374,6 @@ i32 InputQueueCheckBufUsed(InputQueue queue, struct DWLLinearMem *addr, u32 used
     }
     pthread_mutex_unlock(&q->buf_release_mutex);
   }
-#ifdef DBG_MP_PLANE
-  if (i < q->n_buffers) {
-    APITRACEERR("InputQueueCheckBufUsed: found id=%d with q->buffer_used[%d] %d, q->ref_cnt[%d] %d with used_by_app %d\n",
-                 i, i, q->buffer_used[i], i, q->ref_cnt[i], used_by_app);
-  }
-  else {
-    APITRACEERR("InputQueueCheckBufUsed: %s\n", "not found id, error");
-  }
-#endif
 #ifdef BUFFER_QUEUE_PRINT_STATUS
   printf(__FUNCTION__);
   printf("#\n");
@@ -4187,14 +4124,6 @@ static u32 PPGetUnitStride(PpUnitIntConfig *ppu_cfg) {
   }
 
   if (ppu_cfg->ystride == 0) {
-#if 0
-    if ((ppu_cfg->tiled_e && !ppu_cfg->tile_mode && ((ystride >> hw_feature->pp_tiled_stride_shift) >= PP_MAX_STRIDE)) ||
-        (ppu_cfg->tile_mode && ((ystride >> hw_feature->pp_tiled_stride_shift) >= PP_MAX_STRIDE)) ||
-        (!ppu_cfg->tile_mode && !ppu_cfg->tiled_e && (ystride >= PP_MAX_STRIDE))) {
-      APITRACEERR("PPGetUnitStride# Illegal param[PP %u]: Too large Y stride.\n", i);
-      return 1;
-    }
-#endif
 
     ppu_cfg->ystride = ystride;
     ppu_cfg->false_ystride = 1;
@@ -4211,14 +4140,6 @@ static u32 PPGetUnitStride(PpUnitIntConfig *ppu_cfg) {
   }
 
   if (ppu_cfg->cstride == 0) {
-#if 0
-    if ((ppu_cfg->tiled_e && !ppu_cfg->tile_mode && ((cstride >> hw_feature->pp_tiled_stride_shift) >= PP_MAX_STRIDE)) ||
-        (ppu_cfg->tile_mode && ((cstride >> hw_feature->pp_tiled_stride_shift) >= PP_MAX_STRIDE)) ||
-        (!ppu_cfg->tile_mode && !ppu_cfg->tiled_e && (cstride >= PP_MAX_STRIDE))) {
-      APITRACEERR("PPGetUnitStride# Illegal param[PP %u]: Too large C stride.\n", i);
-      return 1;
-    }
-#endif
     ppu_cfg->cstride = cstride;
     ppu_cfg->false_cstride = 1;
   } else {
@@ -4287,50 +4208,7 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
     if (in_width == 0 && in_height == 0)
       return 0;
 
-    /*only support YUV420 case to YUYV/YVYU*/
-    #if 0
-    if ((in_chroma_format < ppu_cfg->chroma_format) && !(in_chroma_format == PP_CHROMA_420 && (ppu_cfg->out_yuyv || ppu_cfg->out_uyvy))) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %d]: upsample to 422P or 422SP is not supuported in HW feature, only support YUYV and UYVY.\n", i);
-      return 1;
-    }
-    #endif
 
-#if 0 /*off checker*/
-    if (ppu_cfg->rgb || ppu_cfg->rgb_planar) {
-      rgb_range_map_enable = 1;
-    }
-    if (ppu_cfg->set_yuv_target_enable) {
-      yuv_range_map_enable = 1;
-      if (ppu_cfg->yuv_target_range) {
-        yuv_full_range++;
-      } else {
-        yuv_limited_range++;
-      }
-    }
-    // video_range represents rgb range (1 means full, 0 means limited)
-    // yuv_target_range represents yuv range (1 means full, 0 means limited)
-
-    if (rgb_range_map_enable && yuv_range_map_enable) {
-      if (ppu_cfg->video_range) {
-        if (yuv_limited_range) {
-          APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Diffrent range setting is not supuported.\n", i);
-          return 1;
-        }
-      } else {
-        if (yuv_full_range) {
-          APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Diffrent range setting is not supuported.\n", i);
-          return 1;
-        }
-      }
-    }
-#endif
-
-#if 0
-    if (!hw_feature->fmt_rgb_support[i] && (ppu_cfg->rgb || ppu_cfg->rgb_planar)) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: RGB is not supported.\n", i);
-      return 1;
-    }
-#endif
     if (ppu_cfg->monochrome) {
       if (ppu_cfg->rgb || ppu_cfg->rgb_planar)
         ppu_cfg->out_format = PP_OUT_FMT_RGB;
@@ -4499,10 +4377,6 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
       APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: line counter doesn't support odd width output\n", i);
       return 1;
     }
-#if 0
-    if (ppu_cfg->tile_mode && (ppu_cfg->tile_mode != TILED128x2))
-      InitFbcParams(ppu_cfg, 0, 0, 0);
-#endif
 
     /*support decnano*/
     if(ppu_cfg->decnano_e) {
@@ -4523,12 +4397,6 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
       return 1;
     }
 
-#if 0
-    if (pixel_width == 12 && !ppu_cfg->out_p012 && !ppu_cfg->out_I012) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: pp 12bit input only can output 16bit.\n", i);
-      return 1;
-    }
-#endif
     if ((ppu_cfg->rgb || ppu_cfg->rgb_planar)) {
       if (ppu_cfg->stream_pixel_width == 8 &&
          (ppu_cfg->rgb_format == PP_OUT_R16G16B16 ||
@@ -4607,16 +4475,6 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
       APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Illegal output parameters, interlace case doesn't support odd size output.\n", i);
       return 1;
     }
-    #if 0
-    if (ppu_cfg->tiled_e && (ppu_cfg->crop.x % 2 || ppu_cfg->crop.y % 2 || ppu_cfg->crop.width % 2 || ppu_cfg->crop.height % 2)) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Illegal cropping parameters, tiled output doesn't support odd crop.\n", i);
-      return 1;
-    }
-    if (ppu_cfg->tiled_e && (ppu_cfg->scale.width % 2 || ppu_cfg->scale.height % 2)) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Illegal output parameters, tiled output doesn't support odd size.\n", i);
-      return 1;
-    }
-    #endif
     /* If cropping output greater thatn SCALE_IN_MAX size, no scaling. */
     if (ppu_cfg->crop.width  <= hw_feature->max_pp_out_pic_width[i] &&
         ppu_cfg->crop.height <= hw_feature->max_pp_out_pic_height[i]) {
@@ -4696,13 +4554,6 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
       }
     }
 
-#if 0
-    if ((ppu_cfg->crop.width > JPEG_PP_SCALE_IN_MAX_WIDTH || ppu_cfg->crop.height > JPEG_PP_SCALE_IN_MAX_HEIGHT) &&
-        (ppu_cfg->scale.width != ppu_cfg->crop.width || ppu_cfg->scale.height != ppu_cfg->crop.height)) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Illegal scaling output parameters.\n", i);
-      return 1;
-    }
-#endif
     if (((ppu_cfg->scale.width  > ppu_cfg->crop.width) || (ppu_cfg->scale.height > ppu_cfg->crop.height)) &&
        ((ppu_cfg->pp_filter == PP_VSI_LINEAR) || (ppu_cfg->pp_filter == PP_SPLINE) || (ppu_cfg->pp_filter == PP_BOX))) {
       APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: Illegal filter type, the filter type can not support upscale.\n", i);
@@ -4715,37 +4566,7 @@ u32 CheckPpUnitConfig(const struct DecHwFeatures *hw_feature,
       return 1;
     }
 
-#if 0
-    if (ppu_cfg->tiled_e && (ppu_cfg->tile_mode != TILED128x2)) {
-      if ((ppu_cfg->crop.x & 3) || (ppu_cfg->crop.width & 3) ||
-          (ppu_cfg->crop.y & 3) || (ppu_cfg->crop.height & 3)) {
-        APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: FBC cropping must align to 4.\n", i);
-        return 1;
-      }
-      if ((ppu_cfg->tile_mode == TILED16x16) &&
-          ((ppu_cfg->scale.width != ppu_cfg->crop.width) || (ppu_cfg->scale.height != ppu_cfg->crop.height))) {
-        APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: FBC TILED16x16 only support no scale.\n", i);
-        return 1;
-      }
-      if ((ppu_cfg->tile_mode == TILED8x8) &&
-          (!(((ppu_cfg->scale.width == ppu_cfg->crop.width) || (ppu_cfg->scale.width == ppu_cfg->crop.width / 2)) &&
-            ((ppu_cfg->scale.height == ppu_cfg->crop.height) || (ppu_cfg->scale.height == ppu_cfg->crop.height / 2))))) {
-        APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: FBC TILED8x8 only support no scale or 2:1 scale.\n", i);
-        return 1;
-      }
-      if (ppu_cfg->tile_mode && !hw_feature->fbc_support) {
-        APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: FBC not support.\n", i);
-        return 1;
-      }
-    }
-#endif
 
-#if 0
-    if (ppu_cfg->tiled_e && (ppu_cfg->scale.height%16) != 0) {
-      APITRACEERR("CheckPpUnitConfig# Illegal param[PP %u]: PP height must be 16 alignment with TILED4x4 output.\n", i);
-      return 1;
-    }
-#endif
 
     if (ppu_cfg->scale.width > ppu_cfg->crop.width*3 ||
         ppu_cfg->scale.height > ppu_cfg->crop.height*3) {
@@ -5942,25 +5763,6 @@ void PpUnitSetIntConfig(PpUnitIntConfig *ppu_int_cfg,
       }
       ppu_int_cfg->rgb_stan = ppu_ext_cfg->rgb_stan;
       ppu_int_cfg->rgb_alpha = ppu_ext_cfg->rgb_alpha;
-#if 0
-      if (ppu_ext_cfg->video_range) {
-        if (pixel_width == 8) {
-          ppu_int_cfg->range_max = 255;
-          ppu_int_cfg->range_min = 0;
-        } else {
-          ppu_int_cfg->range_max = 1023;
-          ppu_int_cfg->range_min = 0;
-        }
-      } else {
-        if (pixel_width == 8) {
-          ppu_int_cfg->range_max = 235;
-          ppu_int_cfg->range_min = 16;
-        } else {
-          ppu_int_cfg->range_max = 940;
-          ppu_int_cfg->range_min = 64;
-        }
-      }
-#endif
       if (pixel_width == 8) {
         ppu_int_cfg->range_max = 255;
         ppu_int_cfg->range_min = 0;
@@ -6060,16 +5862,6 @@ void PpUnitSetIntConfig(PpUnitIntConfig *ppu_int_cfg,
     } else {
       ppu_int_cfg->sub_x = ppu_int_cfg->sub_y = 1;
     }
-#if 0
-    if (ppu_ext_cfg->tiled_e && pixel_width > 8) {
-      if (!ppu_int_cfg->out_p010 &&
-          !ppu_int_cfg->out_I010 &&
-          !ppu_int_cfg->out_L010) {
-        ppu_int_cfg->out_p010 = 1;  /* P010 by default for tile output of 10-bit cases */
-      }
-      ppu_int_cfg->out_cut_8bits = 0;
-    }
-#endif
     if ((pixel_width == 8 && !ppu_int_cfg->Explicit_Specified_010) || ppu_int_cfg->rgb || ppu_int_cfg->rgb_planar) {
       ppu_int_cfg->out_cut_8bits = 0;
       ppu_int_cfg->out_p012 = 0;
@@ -6120,10 +5912,6 @@ void PpUnitSetIntConfig(PpUnitIntConfig *ppu_int_cfg,
           ppu_int_cfg->out_format = PP_OUT_FMT_YUV420PACKED10; /*422 and 444 not defined packed mode*/
       }
     }
-    #if 0
-    if (!frame_only)
-      ppu_int_cfg->tiled_e = 0;
-    #endif
     ppu_int_cfg->pixel_width = (ppu_int_cfg->out_cut_8bits || ((ppu_int_cfg->rgb || ppu_int_cfg->rgb_planar) &&
                                 (IS_4PLAN_FORMAT(ppu_int_cfg->rgb_format) || IS_8BITS_FORMAT(ppu_int_cfg->rgb_format) || IS_5_6_5_FORMAT(ppu_int_cfg->rgb_format) )) ||
                                 (pixel_width == 8)) ? 8 :
@@ -6897,14 +6685,6 @@ u8 SwReadByte(const u8 *p) {
 u8 SwPrivateAreaReadByte(const u8 *p) {
   return *p;
 }
-#if 0
-SwReadByteFn *DWLGetReadByteFunc(void) {
-  if (!stream_info.low_latency) {
-    return DWLNoLatencyReadByte;
-  }
-  return DWLLowLatencyReadByte;
-}
-#endif
 /*------------------------------------------------------------------------------
     Function name   : DWLPrivateAeraWriteByte
     Description     : Write one byte into a given pointer, which points to a virtual
@@ -6996,15 +6776,6 @@ u8 SwLowLatencyReadByte(const u8 *p, u32 buf_size, struct strmInfo *stream_info)
 u32 SWLowLatencyIsEndOfStream(const u8 *strm_curr_pos, u32 num_bits, u32 buf_size, struct strmInfo *stream_info);
 SwReadByteFn *SwGetReadByteFunc(struct strmInfo *stream_info);
 void SwUpdateStrmDataSize(struct StrmData *stream);
-#ifdef STREAM_TRACE
-void SwStreamTraceOpen();
-void SwStreamTrace(char *format, ...);
-void SwStreamTraceClose();
-#else
-#define SwStreamTraceOpen()
-#define SwStreamTrace(format, ...)
-#define SwStreamTraceClose()
-#endif
 u32 SwCountLeadingZeros(u32 value, u32 length);
 u32 SwNumBits(u32 value);
 u8* SwTurnAround(const u8 * strm, const u8* buf, u8* tmp_buf, u32 buf_size, u32 num_bits, struct strmInfo *stream_info);
@@ -7062,12 +6833,7 @@ u8* SwTurnAround(const u8 * strm, const u8* buf, u8* tmp_buf, u32 buf_size, u32 
   } \
 } while (0)
 
-//#define STREAM_TRACE
 
-#ifdef STREAM_TRACE
-static FILE *trace_stream_txt = NULL;
-char flushed_bit_string[10*1024];
-#endif
 
 static const u8* SwRingBufferProtect(const u8 *strm, int size, struct StrmData *stream, u8 turn_around_flag) {
   const u8 *p = NULL;
@@ -7373,28 +7139,6 @@ u32 SwFlushBits(struct StrmData *stream, u32 num_bits) {
     turn_around_flag = TRUE;
   }
 
-#ifdef STREAM_TRACE
-  if (trace_stream_txt) {
-    u32 i, bits, tmp_num_bits;
-    tmp_num_bits = num_bits;
-    flushed_bit_string[0] = '\0';
-    while (tmp_num_bits > 32) {
-      tmp_num_bits -= 32;
-      bits = SwShowBits(stream, 32);
-      for (i = 0; i < 32; i++) {
-        strcat(flushed_bit_string, (bits & 0x80000000) ? "1" : "0");
-        bits <<= 1;
-      }
-    }
-    ASSERT(tmp_num_bits <= 32);
-    bits = SwShowBits(stream, tmp_num_bits);
-    bits <<= 32 - tmp_num_bits;
-    for (i = 0; i < tmp_num_bits; i++) {
-      strcat(flushed_bit_string, (bits & 0x80000000) ? "1" : "0");
-      bits <<= 1;
-    }
-  }
-#endif
 
   if (!stream->remove_emul3_byte) {
     if ((stream->strm_buff_read_bits + num_bits) >
@@ -7641,77 +7385,6 @@ void SwUpdateStrmDataSize(struct StrmData *stream){
   }
 }
 
-#ifdef STREAM_TRACE
-void SwStreamTraceOpen() {
-  /* Code */
-  if (!trace_stream_txt) {
-    trace_stream_txt = fopen("sw_stream.txt", "w");
-  }
-}
-
-void SwStreamTrace(char *format, ...) {
-
-  /* Variables */
-  va_list ap;
-
-  char tmp[128], final_format[128] = "", *ptr, length_string[13] = {0};
-  u32 i, length;
-
-  /* Code */
-  if (trace_stream_txt) {
-    va_start(ap, format);
-
-    strcpy(tmp, format);
-    i = 0;
-    ptr = strtok(tmp, "%");
-    if (ptr == tmp) {
-      /* No "%x" found in input format, which means just to print a simple string */
-      fprintf(trace_stream_txt,"%s\n", ptr);
-	  va_end(ap);
-      return;
-    }
-    while (ptr != NULL) {
-      sprintf(length_string, "%s-%d", "%", i > 0 ? 6 : 64);
-      strcat(final_format, length_string);
-      strcat(final_format, ptr);
-      ptr = strtok(NULL, "%");
-      i++;
-    }
-
-    vfprintf(trace_stream_txt, final_format, ap);
-
-    /* print empty fields if only two or three fields printed */
-    while (i < 4) {
-      i++;
-      fprintf(trace_stream_txt,"%-6s", "");
-    }
-
-    fprintf(trace_stream_txt,"%-17s", flushed_bit_string);
-
-    /* print flushed bit string length */
-    length = strlen(flushed_bit_string);
-    if (length) {
-      sprintf(length_string, "[%u]", length);
-      fprintf(trace_stream_txt,"%s", length_string);
-    }
-
-    fprintf(trace_stream_txt, "\n");
-    fflush(trace_stream_txt);
-
-    /* reset flushed bit string */
-    flushed_bit_string[0] = '\0';
-
-    va_end(ap);
-  }
-}
-
-void SwStreamTraceClose() {
-  if (trace_stream_txt) {
-    fclose(trace_stream_txt);
-    trace_stream_txt = NULL;
-  }
-}
-#endif
 
 u32 SwCountLeadingZeros(u32 value, u32 length) {
 
@@ -9880,23 +9553,6 @@ enum DecRet JpegDecGetImageInfo(JpegDecInst dec_inst, JpegDecInput * p_dec_in,
         p_image_info->output_width += 0x7;
         p_image_info->output_width &= ~(0x7);
 
-#if 0
-        /* check if height changes (MJPEG) */
-        if(dec_cont->frame.hw_y != 0 &&
-            (dec_cont->frame.hw_y != p_image_info->output_height)) {
-          APITRACEERR
-          ("%s","JpegDecGetImageInfo# ERROR: p_image_info->output_height changed (MJPEG)");
-          new_header_value = 1;
-        }
-
-        /* check if width changes (MJPEG) */
-        if(dec_cont->frame.hw_x != 0 &&
-            (dec_cont->frame.hw_x != p_image_info->output_width)) {
-          APITRACEERR
-          ("%s","JpegDecGetImageInfo# ERROR: p_image_info->output_width changed (MJPEG)");
-          new_header_value = 1;
-        }
-#endif
 
         {
           dec_cont->seq_core_mask = dec_cont->core_mask;
@@ -10538,28 +10194,6 @@ void JpegSetAsicBuffer(const JpegDecContainer *dec_cont, const struct DWLLinearM
       }
     }
   }
-#if 0
-  u32 pp_width = 0, pp_height_luma = 0, pp_stride = 0, pp_buff_size = 0;
-  PpUnitIntConfig *ppu_cfg = dec_cont->ppu_cfg;
-  if (dec_cont->info.slice_mb_set_value) {
-    pp_width = dec_cont->info.X >> dec_cont->dscale_shift_x;
-    pp_height_luma = dec_cont->info.slice_mb_set_value * 16 >>
-                        dec_cont->dscale_shift_y;
-    pp_stride = NEXT_MULTIPLE(pp_width, ALIGN(ppu_cfg->align));
-    pp_buff_size = pp_stride * pp_height_luma;
-  }
-  if (dec_cont->info.slice_mb_set_value) {
-    asic_buff->pp_chroma_buffer->virtual_address =
-      asic_buff->pp_luma_buffer[0].virtual_address + pp_buff_size/4;
-    asic_buff->pp_chroma_buffer->bus_address =
-      asic_buff->pp_luma_buffer[0].bus_address + pp_buff_size;
-  } else {
-    asic_buff->pp_chroma_buffer->virtual_address =
-      asic_buff->pp_luma_buffer[0].virtual_address;
-    asic_buff->pp_chroma_buffer->bus_address =
-      asic_buff->pp_luma_buffer[0].bus_address;
-  }
-#endif
 }
 
 /*------------------------------------------------------------------------------
@@ -11364,10 +10998,6 @@ enum DecRet JpegDecSetInfo_INTERNAL(JpegDecContainer *dec_cont) {
   u32 pixel_width = (dec_cont->frame.P == 8 ? 8 : 12);
   if (pixel_width == 12)
     pixel_width = 10;
-  #if 0 /*invalid check*/
-  if (CheckPpUnitConfig(dec_cont->cur_hw_feature, pic_width, pic_height, 0, pixel_width, dec_cont->pp_chroma_format, dec_cont->ppu_cfg))
-    return DEC_PARAM_ERROR;
-  #endif
 
   return (DEC_OK);
 }
@@ -14356,36 +13986,6 @@ static void JpegDecSetHwStrmParams(JpegDecContainer * dec_cont) {
   /* change current pos to bus address style */
   /* remove three lowest bits and add the difference to bitPosInWord */
   /* used as bit pos in word not as bit pos in byte actually... */
-#if 0
-  switch ((addr_t) JPG_STR.p_curr_pos & (7)) {
-  case 0:
-    break;
-  case 1:
-    JPG_STR.bit_pos_in_byte += 8;
-    break;
-  case 2:
-    JPG_STR.bit_pos_in_byte += 16;
-    break;
-  case 3:
-    JPG_STR.bit_pos_in_byte += 24;
-    break;
-  case 4:
-    JPG_STR.bit_pos_in_byte += 32;
-    break;
-  case 5:
-    JPG_STR.bit_pos_in_byte += 40;
-    break;
-  case 6:
-    JPG_STR.bit_pos_in_byte += 48;
-    break;
-  case 7:
-    JPG_STR.bit_pos_in_byte += 56;
-    break;
-  default:
-    ASSERT(0);
-    break;
-  }
-#endif
 
   JPG_STR.bit_pos_in_byte += ((size_t)JPG_STR.p_curr_pos & mask) * 8;
   SetDecRegister(dec_cont->jpeg_regs, HWIF_STRM_START_BIT,
@@ -15131,18 +14731,6 @@ void JpegGetStringToVersion(char *str, char* curr_pos, u32 tot_bytes) {
 /*------------------------------------------------------------------------------
     2. Module defines
 ------------------------------------------------------------------------------*/
-#if 0
-#ifdef _ASSERT_USED
-#include <assert.h>
-#endif
-
-/* macro for assertion, used only if compiler flag _ASSERT_USED is defined */
-#ifdef _ASSERT_USED
-#define ASSERT(expr) assert(expr)
-#else
-#define ASSERT(expr)
-#endif
-#endif
 
 #define PNGDEC_X170_MIN_BUFFER 5120
 #define PNGDEC_X170_MAX_BUFFER (1<<30) /* 16776960 */
@@ -15387,19 +14975,6 @@ u32 PngDecodePLTE(PngDecContainer *dec_cont);
 u32 PngDecodetRNS(PngDecContainer *dec_cont);
 u32 PngChecktRNSExist(PngDecContainer *dec_cont);
 
-#if 0
-u32 PngDecodecHRM(PngDecContainer *dec_cont);
-u32 PngDecodegAMA(PngDecContainer *dec_cont);
-u32 PngDecodeiCPP(PngDecContainer *dec_cont);
-u32 PngDecodesBIT(PngDecContainer *dec_cont);
-u32 PngDecodesRGB(PngDecContainer *dec_cont);
-u32 PngDecodebKGD(PngDecContainer *dec_cont);
-u32 PngDecodehIST(PngDecContainer *dec_cont);
-u32 PngDecodepHYs(PngDecContainer *dec_cont);
-u32 PngDecodetIME(PngDecContainer *dec_cont);
-u32 PngDecodetiTXT(PngDecContainer *dec_cont);
-u32 PngDecodetzTXT(PngDecContainer *dec_cont);
-#endif
 
 u32 PngCheckIsValidChunk(PngDecContainer *dec_cont, u32 chunk_type, u32 len);
 

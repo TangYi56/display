@@ -4882,52 +4882,6 @@ extern "C" {
 
 #define SW_DEBUG_H_
 
-/* macros for range checking used only when _RANGE_CHECK is defined */
-#ifdef _RANGE_CHECK
-
-#include <stdio.h>
-
-/* macro for range checking an single value */
-#define RANGE_CHECK(value, min_bound, max_bound)                   \
-  {                                                                \
-    if ((value) < (min_bound) || (value) > (max_bound))            \
-      fprintf(stderr, "Warning: Value exceeds given limit(s)!\n"); \
-  }
-
-/* macro for range checking an array of values */
-#define RANGE_CHECK_ARRAY(array, min_bound, max_bound, length)               \
-  {                                                                          \
-    i32 i;                                                                   \
-    for (i = 0; i < (length); i++)                                           \
-      if ((array)[i] < (min_bound) || (array)[i] > (max_bound))              \
-        fprintf(stderr, "Warning: Value [%d] exceeds given limit(s)!\n", i); \
-  }
-
-#else /* _RANGE_CHECK */
-
-#define RANGE_CHECK_ARRAY(array, min_bound, max_bound, length)
-#define RANGE_CHECK(value, min_bound, max_bound)
-
-#endif /* _RANGE_CHECK */
-
-/* macro for debug printing, used only when _DEBUG_PRINT is defined */
-#ifdef _SW_DEBUG_PRINT
-#include <stdio.h>
-#define DEBUG_PRINT(args) printf args
-#else
-#define DEBUG_PRINT(args)
-#endif
-
-/* macro for error printing, used only when _ERROR_PRINT is defined */
-#ifdef _ERROR_PRINT
-#include <stdio.h>
-#define ERROR_PRINT(msg) APITRACEERR("ERROR: %s\n", msg)
-#define ERROR_PRINT_WARN(msg) APITRACEWARN("WARN: %s\n", msg)
-#else
-#define ERROR_PRINT(msg)
-#define ERROR_PRINT_WARN(msg)
-#endif
-
 struct DecHwFeatures {
   u32 id;
   u32 id_mask;
