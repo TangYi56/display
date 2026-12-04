@@ -101,6 +101,17 @@ config REALTEK_DISPLAY_ENABLE_PPE
     depends on REALTEK_DISPLAY
     default n
 
+config REALTEK_DISPLAY_PPE_THREAD_SYNC
+    int "Wait for PPE completion with a semaphore (0/1)"
+    range 0 1
+    default 1
+    depends on REALTEK_DISPLAY_ENABLE_PPE
+    help
+      1: ppe_wait_finish_blocking() sleeps on a semaphore given by the PPE
+      completion interrupt. 0: it polls PPE_Finish() and no PPE semaphore or
+      interrupt handler is installed. Set to 0 for applications that want to
+      avoid the per-blit semaphore round trip.
+
 config REALTEK_DISPLAY_ENABLE_SEGCOM
     bool "Enable Realtek SEGCOM"
     depends on REALTEK_DISPLAY

@@ -627,6 +627,36 @@ PPE_ERR PPE_Blit_Inverse(ppe_buffer_t *dst, ppe_buffer_t *src, uint8_t *output,
                          ppe_matrix_t *inverse,
                          ppe_rect_t *rect, PPE_BLEND_METHOD method);
 
+
+/**
+ * \brief  Blend a source image rectangle to the destination by a
+ *         translation-only operation (nearest neighbour, no transform).
+ *
+ *         The caller folds the translation into the source and target base
+ *         addresses, so the layer transform is always the identity. Use this
+ *         instead of PPE_Blit_Inverse() when only a pixel offset is needed.
+ *
+ * \param[in] dst: Destination buffer.
+ * \param[in] src: Source image buffer.
+ * \param[in] output: Optional output buffer (unused).
+ * \param[in] rect: Rectangle of the blending area.
+ * \param[in] method: Blend mode from @ref PPE_BLEND_MODE to be used.
+ * \return Operation result.
+ * \retval PPE_SUCCESS  Operation success.
+ * \retval Others       Operation failure, cause refers to @ref PPE_ERR .
+ *
+ * <b>Example usage</b>
+ * \code{.c}
+    void test_code(void){
+        ppe_rect_t rect = {.x1 = 0, .y1 = 0, .x2 = 24, .y2 = 24};
+        PPE_Blit_Line(&dst, &src, NULL, &rect, PPE_SRC_OVER_MODE);
+        PPE_Finish();
+    }
+ * \endcode
+ */
+PPE_ERR PPE_Blit_Line(ppe_buffer_t *dst, ppe_buffer_t *src, uint8_t *output,
+                      ppe_rect_t *rect, PPE_BLEND_METHOD method);
+
 /**
  * \brief  Wait for PPE to finish blending.
  *

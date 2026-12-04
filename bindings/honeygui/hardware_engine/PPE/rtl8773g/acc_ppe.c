@@ -30,7 +30,9 @@
 #define F_APP_GUI_USE_PSRAM 1
 #define PSRAM_GUI_HEAP_ADDR SPIC1_MEM_BASE
 
-#ifndef ACC_PPE_THREAD_SYNC
+#ifdef CONFIG_REALTEK_DISPLAY_PPE_THREAD_SYNC
+#define ACC_PPE_THREAD_SYNC CONFIG_REALTEK_DISPLAY_PPE_THREAD_SYNC
+#else
 #define ACC_PPE_THREAD_SYNC 1
 #endif
 #ifndef ACC_IDU_THREAD_SYNC
@@ -700,11 +702,6 @@ void hw_acc_blit_direct(draw_img_t *image, struct gui_dispdev *dc, struct gui_re
     int32_t y_max = (image->img_target_h + image->img_target_y - 1);
     int32_t x_min = image->img_target_x;
     int32_t y_min = image->img_target_y;
-    if (dc->section.y2 < y_min || dc->section.y1 > y_max || dc->section.x2 < x_min ||
-        dc->section.x1 > x_max)
-    {
-        return;
-    }
     if (image->opacity_value <= PPE_ACC_MIN_OPA)
     {
         return;
@@ -804,6 +801,148 @@ void hw_acc_blit_direct(draw_img_t *image, struct gui_dispdev *dc, struct gui_re
     }
     PPE_ERR err = PPE_Blit_Inverse(&target, &source, NULL, &inverse, &constraint,
                                    method);
+    ppe_wait_finish_blocking();
+    return;
+}
+
+void hw_acc_blit_simple_direct(draw_img_t *image, struct gui_dispdev *dc, struct gui_rect *rect)
+{
+    int32_t x_max = (image->img_target_w + image->img_target_x - 1);
+    int32_t y_max = (image->img_target_h + image->img_target_y - 1);
+    int32_t x_min = image->img_target_x;
+    int32_t y_min = image->img_target_y;
+    if (image->opacity_value <= PPE_ACC_MIN_OPA)
+    {
+        return;
+    }
+    struct gui_rgb_data_head *head = image->data;
+    ppe_buffer_t target, source;
+    memset(&source, 0, sizeof(ppe_buffer_t));
+    if (!init_target_from_dc(&target, dc)) { return; }
+    PPE_BLEND_METHOD method = image->blend_mode == IMG_SRC_MODE ? PPE_BLEND_SRC :
+                              PPE_BLEND_PREMULTIPLY;
+
+    source.address = (uint32_t)image->data + sizeof(struct gui_rgb_data_head);
+    source.width = image->img_w;
+    source.height = image->img_h;
+    source.stride = image->img_w;
+    if (image->blend_mode == IMG_SRC_MODE)
+    {
+        source.const_color = image->opacity_value * 0x010101 + 0xFF000000;
+        source.opacity = 0xFF;
+        if (head->type == ARGB8565 || head->type == ARGB8888 || head->type == XRGB8888)
+        {
+            method = PPE_BLEND_PREMULTIPLY;
+        }
+    }
+    else
+    {
+        source.const_color = 0xFFFFFFFF;
+        source.opacity = image->opacity_value;
+    }
+    if (head->type == PALETTE)
+    {
+        gui_palette_file_t *phead = (gui_palette_file_t *)image->data;
+        PPE->CLUT_INDEX = 0;
+        for (int i = 0; i < 256; i++)
+        {
+            PPE->CLUT_CONT = (0xFF000000 | (phead->palette_data[i * 3] << 16) | (phead->palette_data[i * 3 + 1]
+                                                                                 <<
+                                                                                 8) | phead->palette_data[i * 3 + 2]);
+        }
+        source.address = (uint32_t)phead->palette_index;
+        source.format = PPE_I8;
+    }
+    else if (head->type == I8)
+    {
+        PPE->CLUT_INDEX = 0;
+        uint32_t *clut = (uint32_t *)((uint32_t)image->data + sizeof(gui_rgb_data_head_t));
+        uint32_t clut_num = (*clut++ >> 16) + 1;
+        for (int i = 0; i < clut_num; i++)
+        {
+            PPE->CLUT_CONT = *clut++;
+        }
+        source.address = (uint32_t)image->data + sizeof(gui_rgb_data_head_t) + (clut_num + 1) * 4;
+        source.format = PPE_I8;
+    }
+    else if (!init_source_format(&source, image, head))
+    {
+        return;
+    }
+    source.win_x_min = 0;
+    source.win_x_max = target.width - 1;
+    source.win_y_min = 0;
+    source.win_y_max = target.height - 1;
+
+    ppe_rect_t constraint = {.x1 = x_min, .y1 = y_min, .x2 = x_max, .y2 = y_max};
+    if (!acc_clip_draw_rect(&constraint, rect))
+    {
+        return;
+    }
+    ppe_rect_t section_rect = {.x1 = dc->section.x1, .y1 = dc->section.y1,
+                               .x2 = dc->section.x2, .y2 = dc->section.y2
+                              };
+    if (!ppe_intersect_area(&constraint, &constraint, &section_rect))
+    {
+        return;
+    }
+
+    if (image->blend_mode == IMG_FILTER_BLACK)
+    {
+        setup_filter_black_color_key(&source);
+    }
+    if ((source.format == PPE_RGB565 || source.format == PPE_RGB888 || head->type == PALETTE) \
+        && image->blend_mode != IMG_FILTER_BLACK && image->opacity_value == 0xFF)
+    {
+        method = PPE_BLEND_BYPASS;
+    }
+    source.high_quality = false;
+
+    int32_t blit_w = constraint.x2 - constraint.x1 + 1;
+    int32_t blit_h = constraint.y2 - constraint.y1 + 1;
+    int32_t dst_x = constraint.x1 - dc->section.x1;
+    int32_t dst_y = constraint.y1 - dc->section.y1;
+    uint32_t src_bits = PPE_Get_Pixel_Size(source.format);
+
+    if ((src_bits & 7) == 0)
+    {
+        int32_t src_x = constraint.x1 + (int32_t)image->inverse.m[0][2];
+        int32_t src_y = constraint.y1 + (int32_t)image->inverse.m[1][2];
+        if (src_x >= 0 && src_y >= 0 &&
+            src_x + blit_w <= image->img_w && src_y + blit_h <= image->img_h)
+        {
+            uint32_t src_bytes = src_bits >> 3;
+            uint32_t dst_bytes = PPE_Get_Pixel_Size(target.format) >> 3;
+            source.address += (uint32_t)(src_y * source.stride + src_x) * src_bytes;
+            target.address += (uint32_t)(dst_y * target.stride + dst_x) * dst_bytes;
+            source.win_x_min = 0;
+            source.win_x_max = (uint16_t)(blit_w - 1);
+            source.win_y_min = 0;
+            source.win_y_max = (uint16_t)(blit_h - 1);
+            target.width = (uint16_t)blit_w;
+            target.height = (uint16_t)blit_h;
+
+            ppe_rect_t blit_rect = {.x1 = 0, .y1 = 0, .x2 = blit_w - 1, .y2 = blit_h - 1};
+            PPE_Blit_Line(&target, &source, NULL, &blit_rect, method);
+            ppe_wait_finish_blocking();
+            return;
+        }
+    }
+
+    /*
+     * Fractional translation or a sub-byte source format: PPE_Blit_Line only
+     * covers translation folded into the addresses, so hand these to the
+     * general matrix entry point.  The section origin is applied on both axes.
+     */
+    constraint.x1 -= dc->section.x1;
+    constraint.y1 -= dc->section.y1;
+    constraint.x2 -= dc->section.x1;
+    constraint.y2 -= dc->section.y1;
+
+    ppe_matrix_t inverse;
+    memcpy(&inverse, &image->inverse, sizeof(float) * 9);
+    ppe_translate(dc->section.x1, dc->section.y1, &inverse);
+    PPE_Blit_Inverse(&target, &source, NULL, &inverse, &constraint, method);
     ppe_wait_finish_blocking();
     return;
 }
@@ -1028,11 +1167,6 @@ void hw_acc_blit_cache(draw_img_t *image, struct gui_dispdev *dc, struct gui_rec
     int32_t y_max = (image->img_target_h + image->img_target_y - 1);
     int32_t x_min = image->img_target_x;
     int32_t y_min = image->img_target_y;
-    if (dc->section.y2 < y_min || dc->section.y1 > y_max || dc->section.x2 < x_min ||
-        dc->section.x1 > x_max)
-    {
-        return;
-    }
     if (image->opacity_value <= PPE_ACC_MIN_OPA)
     {
         return;
@@ -2489,7 +2623,7 @@ static bool hw_acc_blit_raster_vertical(draw_img_t *image, struct gui_dispdev *d
 }
 #endif
 
-void hw_acc_blit(draw_img_t *image, struct gui_dispdev *dc, struct gui_rect *rect)
+static void hw_acc_blit_body(draw_img_t *image, struct gui_dispdev *dc, struct gui_rect *rect)
 {
     if (dc->cache_need_clean)
     {
@@ -2530,19 +2664,39 @@ void hw_acc_blit(draw_img_t *image, struct gui_dispdev *dc, struct gui_rect *rec
     {
         hw_acc_blit_rect(image, dc, rect);
     }
+    else if (!ppe_matrix_is_complex((ppe_matrix_t *)&image->matrix))
+    {
+        if (head->compress)
+        {
+            hw_acc_blit_simple(image, dc, rect);
+        }
+        else
+        {
+            hw_acc_blit_simple_direct(image, dc, rect);
+        }
+    }
     else if (!head->compress && (!FMC_IS_SPIC0_ADDR((uint32_t)image->data) || CACHE_BUF_SIZE == 0 ||
                                  cache_buf1 == NULL))
     {
         hw_acc_blit_direct(image, dc, rect);
     }
-    else if (head->compress && !ppe_matrix_is_complex((ppe_matrix_t *)&image->matrix))
-    {
-        hw_acc_blit_simple(image, dc, rect);
-    }
     else
     {
         hw_acc_blit_cache(image, dc, rect);
     }
+}
+
+void hw_acc_blit(draw_img_t *image, struct gui_dispdev *dc, struct gui_rect *rect)
+{
+    int32_t x_max = image->img_target_w + image->img_target_x - 1;
+    int32_t y_max = image->img_target_h + image->img_target_y - 1;
+    if (dc->section.y2 < image->img_target_y || dc->section.y1 > y_max ||
+        dc->section.x2 < image->img_target_x || dc->section.x1 > x_max)
+    {
+        return;
+    }
+
+    hw_acc_blit_body(image, dc, rect);
 }
 
 static bool hw_acc_mix_a_rgb_internal(uint8_t *a, uint16_t a_width, uint16_t a_height,
@@ -2852,14 +3006,11 @@ void hw_acc_init(void)
     PPE_CLK_ENABLE(ENABLE);
     RCC_PeriphClockCmd(APBPeriph_IDU, APBPeriph_IDU_CLOCK, ENABLE);
     GDMA_channel_request(&high_speed_dma_channel_num, NULL, true);
-    if (CACHE_BUF_SIZE < (5 * 1024))
-    {
-        GDMA_channel_request(&low_speed_dma_channel_num, NULL, true);
-    }
-    else
-    {
-        GDMA_channel_request(&low_speed_dma_channel_num, NULL, false);
-    }
+    /* The DC port's section copy also uses a high-performance channel. Keep
+     * the IDU output channel on the normal class even when the scratch cache
+     * is absent, otherwise both compete and the frame copy stalls (measured:
+     * dmaW 2.5 ms -> 6.5 ms after removing the 40 KB cache). */
+    GDMA_channel_request(&low_speed_dma_channel_num, NULL, false);
     if (PPE_THREAD_SYNC_ON())
     {
         if (!os_sem_create(&ppe_sync_sem, "ppe_sync_sem", 0, 1))
